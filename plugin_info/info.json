@@ -1,0 +1,22 @@
+{
+    "id": "octopusenergy",
+    "name": "Octopus Energy",
+    "description": "Suivi des contrats, tarifs (Base, HP/HC, Tempo/Agile), index Linky/Gazpar, cagnotte et créneaux Intelligent Octopus (France & UK).",
+    "licence": "AGPL",
+    "author": "Communauté Jeedom",
+    "require": "4.4",
+    "version": "1.0.0",
+    "category": "energy",
+    "hasDependency": false,
+    "hasOwnDeamon": false,
+    "maxDependancyInstallTime": 0,
+    "language": ["fr_FR", "en_GB"],
+    "compatibility": [
+        "smart",
+        "rpi",
+        "docker",
+        "diy",
+        "atlas",
+        "luna"
+    ]
+}
