@@ -1,0 +1,105 @@
+<div class="eqLogic eqLogic-widget #class#" data-eqType="#eqType#" data-eqLogic_id="#id#" data-eqLogic_uid="#uid#" data-version="#version#" data-translate-category="#translate_category#" data-category="#category#" data-tags="#tags#" style="background: linear-gradient(135deg, #180048 0%, #2b0669 100%) !important; border-radius: 12px !important; border: 1px solid #f050f8 !important; color: #ffffff !important; margin: 6px; padding-bottom: 8px; box-shadow: 0 3px 10px rgba(24,0,72,0.45);">
+
+  <!-- En-tête Mobile -->
+  <div style="padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.12); display: flex; justify-content: space-between; align-items: center;">
+    <span style="font-weight: 700; font-size: 0.98em;">🐙 #name_display#</span>
+    <a class="ui-btn ui-mini ui-btn-inline ui-corner-all refresh" data-cmd_id="#refresh_id#" style="background: transparent !important; border: none !important; box-shadow: none !important; color: #60f0c8 !important; margin: 0; padding: 4px 8px;">
+      <i class="fas fa-sync"></i>
+    </a>
+  </div>
+
+  <div style="padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; font-size: 0.85em;">
+
+    <!-- 1. Éco-Session -->
+    <div id="eco_banner_mob_#uid#" style="padding: 6px 8px; border-radius: 8px; text-align: center; font-weight: bold;">
+      <div id="eco_status_text_mob_#uid#">🌿 Aucune session</div>
+      <div style="font-size: 0.78em; font-weight: normal; margin-top: 2px;">
+        #eco_session_start# → #eco_session_end# (#eco_session_saved# #eco_session_saved_unite#)
+      </div>
+    </div>
+
+    <!-- 2. Badges HC / Intelligent / Tempo -->
+    <div style="display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;">
+      <span id="badge_hc_mob_#uid#" style="padding: 2px 7px; border-radius: 10px; font-size: 0.75em; background: rgba(255,255,255,0.1);">HP/HC</span>
+      <span id="badge_intel_mob_#uid#" style="padding: 2px 7px; border-radius: 10px; font-size: 0.75em; background: rgba(255,255,255,0.1); #is_intelligent_dispatch_visible#">Intelligent</span>
+      <span style="padding: 2px 7px; border-radius: 10px; font-size: 0.75em; background: rgba(255,255,255,0.1); #tempo_color_today_visible#">Auj: #tempo_color_today#</span>
+      <span style="padding: 2px 7px; border-radius: 10px; font-size: 0.75em; background: rgba(255,255,255,0.1); #tempo_color_tomorrow_visible#">Dem: #tempo_color_tomorrow#</span>
+    </div>
+
+    <!-- 3. Grille 2x2 Financier & Tarifs -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+      <div style="background: rgba(255,255,255,0.06); padding: 6px; border-radius: 7px;">
+        <div style="font-size: 0.7em; color: #b8a8d8;">TARIF / ABO</div>
+        <div style="font-weight: bold; color: #60f0c8;">#current_rate# #current_rate_unite#</div>
+        <div style="font-size: 0.72em; color: #d8cce8;">Abo: #standing_charge# #standing_charge_unite#</div>
+      </div>
+      <div style="background: rgba(255,255,255,0.06); padding: 6px; border-radius: 7px;">
+        <div style="font-size: 0.7em; color: #b8a8d8;">SOLDE / CAGNOTTE</div>
+        <div style="font-weight: bold;">#balance# #balance_unite#</div>
+        <div style="font-size: 0.72em; color: #60f0c8;">Cagn: #kitty_balance# #kitty_balance_unite#</div>
+      </div>
+    </div>
+
+    <!-- 4. Consommation & Index -->
+    <div style="background: rgba(255,255,255,0.06); padding: 6px 8px; border-radius: 7px;">
+      <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+        <span>Veille : <strong style="color:#60f0c8;">#conso_yesterday# kWh</strong></span>
+        <span>Mois : <strong style="color:#f050f8;">#conso_month# kWh</strong></span>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 0.76em; color: #d8cce8;">
+        <span>Tot: #index_total#</span>
+        <span>HP: #index_hp#</span>
+        <span>HC: #index_hc#</span>
+      </div>
+    </div>
+
+    <!-- 5. Dernière facture -->
+    <div style="display: flex; justify-content: space-between; font-size: 0.75em; color: #b8a8d8; padding: 0 2px;">
+      <span>Facture (#last_bill_date#) :</span>
+      <strong style="color: #fff;">#last_bill_amount# #last_bill_amount_unite#</strong>
+    </div>
+
+  </div>
+
+  <script>
+    $('.eqLogic[data-eqLogic_uid=#uid#] .refresh').off('click').on('click', function () {
+      jeedom.cmd.execute({ id: '#refresh_id#' });
+    });
+
+    jeedom.cmd.addUpdateFunction('#eco_session_active_id#', function(_options) {
+      var banner = $('#eco_banner_mob_#uid#');
+      var text = $('#eco_status_text_mob_#uid#');
+      if (_options.display_value == 1) {
+        banner.css({'background': 'rgba(240, 80, 248, 0.28)', 'border': '1px solid #f050f8', 'color': '#ff99ff'});
+        text.html('⚡ ÉCO-SESSION ACTIVE');
+      } else {
+        banner.css({'background': 'rgba(96, 240, 200, 0.14)', 'border': '1px solid #60f0c8', 'color': '#60f0c8'});
+        text.html('🌿 Aucune Éco-session');
+      }
+    });
+
+    jeedom.cmd.addUpdateFunction('#is_offpeak_id#', function(_options) {
+      var badge = $('#badge_hc_mob_#uid#');
+      if (_options.display_value == 1) {
+        badge.css({'background': 'rgba(96, 240, 200, 0.25)', 'color': '#60f0c8'}).html('Heures Creuses');
+      } else {
+        badge.css({'background': 'rgba(255, 255, 255, 0.1)', 'color': '#d8cce8'}).html('Heures Pleines');
+      }
+    });
+
+    jeedom.cmd.addUpdateFunction('#is_intelligent_dispatch_id#', function(_options) {
+      var badge = $('#badge_intel_mob_#uid#');
+      if (_options.display_value == 1) {
+        badge.css({'background': 'rgba(240, 80, 248, 0.3)', 'color': '#ff99ff'});
+      } else {
+        badge.css({'background': 'rgba(255, 255, 255, 0.08)', 'color': '#8e7ba8'});
+      }
+    });
+
+    jeedom.cmd.refreshValue([
+      { cmd_id: '#eco_session_active_id#', display_value: '#eco_session_active#' },
+      { cmd_id: '#is_offpeak_id#', display_value: '#is_offpeak#' },
+      { cmd_id: '#is_intelligent_dispatch_id#', display_value: '#is_intelligent_dispatch#' }
+    ]);
+  </script>
+</div>

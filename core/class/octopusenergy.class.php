@@ -23,6 +23,43 @@ class octopusenergy extends eqLogic {
 	const API_UK_REST	= 'https://octopus.energy';
 
 	/*	 * ************************* Méthodes statiques Jeedom *************************** */
+public function toHtml($_version = 'dashboard') {
+    $replace = $this->preToHtml($_version);
+    if (!is_array($replace)) {
+        return $replace;
+    }
+    $version = jeedom::versionAlias($_version);
+
+    $cmdLogicalIds = [
+        'balance', 'kitty_balance', 'last_bill_amount', 'last_bill_date',
+        'current_rate', 'standing_charge', 'tariff_code', 'is_offpeak',
+        'is_intelligent_dispatch', 'tempo_color_today', 'tempo_color_tomorrow',
+        'index_total', 'index_hp', 'index_hc', 'conso_yesterday', 'conso_month',
+        'eco_session_active', 'eco_session_start', 'eco_session_end', 'eco_session_saved'
+    ];
+
+    foreach ($cmdLogicalIds as $logicalId) {
+        $cmd = $this->getCmd('info', $logicalId);
+        if (is_object($cmd)) {
+            $replace['#' . $logicalId . '#'] = $cmd->execCmd();
+            $replace['#' . $logicalId . '_id#'] = $cmd->getId();
+            $replace['#' . $logicalId . '_unite#'] = $cmd->getUnite();
+            $replace['#' . $logicalId . '_visible#'] = ($cmd->getIsVisible() == 1) ? '' : 'display:none;';
+        } else {
+            $replace['#' . $logicalId . '#'] = '-';
+            $replace['#' . $logicalId . '_id#'] = '';
+            $replace['#' . $logicalId . '_unite#'] = '';
+            $replace['#' . $logicalId . '_visible#'] = 'display:none;';
+        }
+    }
+
+    $refresh = $this->getCmd('action', 'refresh');
+    if (is_object($refresh)) {
+        $replace['#refresh_id#'] = $refresh->getId();
+    }
+
+    return $this->postToHtml($_version, template_replace($replace, getTemplate('core', $version, 'octopusenergy', 'octopusenergy')));
+}
 
 	/**
 	 * Exécuté toutes les 15 minutes : vérifie les créneaux dynamiques et bascules HP/HC
@@ -31,6 +68,7 @@ class octopusenergy extends eqLogic {
 		foreach (self::byType('octopusenergy', true) as $eqLogic) {
 			try {
 				$eqLogic->syncFastData();
+				$eqLogic->updateEcoSessions();
 			} catch (Exception $e) {
 				log::add('octopusenergy', 'error', '[' . $eqLogic->getHumanName() . '] Erreur cron15 : ' . $e->getMessage());
 			}
@@ -111,7 +149,13 @@ class octopusenergy extends eqLogic {
 			['logicalId' => 'conso_month', 'name' => 'Consommation mois en cours', 'type' => 'info', 'subType' => 'numeric', 'unite' => 'kWh', 'historized' => 1],
 
 			// Action
-			['logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'unite' => '', 'historized' => 0]
+			['logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'unite' => '', 'historized' => 0],
+          
+			// Eco-session
+			['logicalId' => 'eco_session_active', 'name' => 'Éco-session en cours', 'type' => 'info', 'subType' => 'binary', 'unite' => '', 'historized' => 0],
+			['logicalId' => 'eco_session_start',  'name' => 'Prochaine Éco-session (Début)', 'type' => 'info', 'subType' => 'string', 'unite' => '', 'historized' => 0],
+			['logicalId' => 'eco_session_end',    'name' => 'Prochaine Éco-session (Fin)', 'type' => 'info', 'subType' => 'string', 'unite' => '', 'historized' => 0],
+			['logicalId' => 'eco_session_saved',  'name' => 'Dernière économie réalisée', 'type' => 'info', 'subType' => 'numeric', 'unite' => 'kWh', 'historized' => 0]
 		];
 
 		$order = 1;
@@ -191,6 +235,74 @@ class octopusenergy extends eqLogic {
 
 		return $newToken;
 	}
+public function updateEcoSessions($token, $accountNumber) {
+    $query = 'query getSavingSessions($accountNumber: String!) {
+        savingSessions(accountNumber: $accountNumber) {
+            events {
+                id
+                startAt
+                endAt
+            }
+            account(accountNumber: $accountNumber) {
+                joinedEvents {
+                    status
+                    startAt
+                    endAt
+                    energySavedInKwh
+                }
+            }
+        }
+    }';
+
+    // Remplace self::queryGraphQL par ta propre fonction d'appel API
+    $res = self::queryGraphQL($query, ['accountNumber' => $accountNumber], $token);
+
+    if (!isset($res['data']['savingSessions'])) {
+        log::add('octopusenergy', 'debug', 'Aucune donnée savingSessions retournée : ' . json_encode($res));
+        return;
+    }
+
+    $data = $res['data']['savingSessions'];
+    $now = time();
+    $isActive = 0;
+    $nextStart = 'Aucune';
+    $nextEnd = 'Aucune';
+
+    // 1. Vérifier les sessions programmées ou en cours
+    if (!empty($data['events'])) {
+        foreach ($data['events'] as $event) {
+            $startTs = strtotime($event['startAt']);
+            $endTs = strtotime($event['endAt']);
+
+            // La session est actuellement active
+            if ($now >= $startTs && $now <= $endTs) {
+                $isActive = 1;
+                $nextStart = date('d/m/Y H:i', $startTs);
+                $nextEnd = date('d/m/Y H:i', $endTs);
+                break;
+            }
+
+            // Prochaine session à venir (on prend la plus proche dans le futur)
+            if ($startTs > $now && ($nextStart === 'Aucune' || $startTs < strtotime($nextStart))) {
+                $nextStart = date('d/m/Y H:i', $startTs);
+                $nextEnd = date('d/m/Y H:i', $endTs);
+            }
+        }
+    }
+
+    // 2. Récupérer les kWh économisés sur la dernière session rejointe
+    $lastSaved = 0;
+    if (!empty($data['account']['joinedEvents'])) {
+        $lastJoined = end($data['account']['joinedEvents']);
+        $lastSaved = $lastJoined['energySavedInKwh'] ?? 0;
+    }
+
+    // 3. Mise à jour des commandes Jeedom
+    $this->checkAndUpdateCmd('eco_session_active', $isActive);
+    $this->checkAndUpdateCmd('eco_session_start', $nextStart);
+    $this->checkAndUpdateCmd('eco_session_end', $nextEnd);
+    $this->checkAndUpdateCmd('eco_session_saved', $lastSaved);
+}
 
 private function syncFranceData($fullSync = true) {
 	$token = $this->getFranceToken();
