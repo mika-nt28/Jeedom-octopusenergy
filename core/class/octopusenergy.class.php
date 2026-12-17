@@ -192,73 +192,92 @@ class octopusenergy extends eqLogic {
 		return $newToken;
 	}
 
-	private function syncFranceData($fullSync = true) {
-		$token = $this->getFranceToken();
-		$accountNumber = $this->getConfiguration('account_number');
+private function syncFranceData($fullSync = true) {
+	$token = $this->getFranceToken();
+	$accountNumber = $this->getConfiguration('account_number');
 
-		// 1. Récupération des comptes, soldes, cagnotte et accords tarifaires
-		$query = json_encode([
-			'query' => 'query getAccount($accountNumber: String!) { 
-				account(accountNumber: $accountNumber) { 
-					status 
-					balance 
-					ledgers { balance ledgerType } 
-					properties { id }
-				} 
-			}',
-			'variables' => ['accountNumber' => $accountNumber]
+	// 1. Si aucun numéro de compte n'est renseigné, on récupère le premier compte lié à l'utilisateur
+	if (empty($accountNumber)) {
+		$viewerQuery = json_encode([
+			'query' => 'query { viewer { accounts { number } } }'
 		]);
-
-		// Si aucun numéro de compte n'est renseigné, on récupère le premier compte lié à l'utilisateur
-		if ($accountNumber === '') {
-			$viewerRes = $this->callGraphQL(json_encode('query { viewer { accounts { number } } }'), $token);
-			if (isset($viewerRes['data']['viewer']['accounts'][0]['number'])) {
-				$accountNumber = $viewerRes['data']['viewer']['accounts'][0]['number'];
-				$this->setConfiguration('account_number', $accountNumber);
-				$this->save(true);
-			} else {
+		$viewerRes = $this->callGraphQL($viewerQuery, $token);
+		if (isset($viewerRes['data']['viewer']['accounts'][0]['number'])) {
+			$accountNumber = $viewerRes['data']['viewer']['accounts'][0]['number'];
+			$this->setConfiguration('account_number', $accountNumber);
+			$this->save(true);
+		} else {
 			throw new Exception('Aucun numéro de compte trouvé sur cet espace client.');
-			}
 		}
-		$data = $this->callGraphQL($query, $token);
-		if (!isset($data['data']['account'])) {
-			throw new Exception('Impossible de lire les données du compte ' . $accountNumber);
-		}
-		$account = $data['data']['account'];
-		// 3. Synchronisation Solde, Cagnotte & Propriétés
-		$propertyId = $this->syncFranceAccountAndFinance($accountNumber, $token);
-
-		// 4. Synchronisation Dernière Facture (isolée pour ne pas bloquer le solde)
-		$this->syncFranceLastBill($accountNumber, $token);
-
-		// 5. Synchronisation Consommations
-		if (!empty($propertyId)) {
-			$this->syncFranceConsumption($accountNumber, $propertyId, $token);
-		}
-
-		// 6. Synchronisation Intelligent Octopus (créneaux actifs)
-		$this->syncFranceIntelligentDispatch($accountNumber, $token);
-
-		// 7. Synchronisation Couleurs Tempo & Créneaux HC
-		$this->syncFranceTempoAndSchedule();
 	}
+
+	// 2. Récupération des comptes, soldes, cagnotte et propriétés
+	$query = json_encode([
+		'query' => 'query getAccount($accountNumber: String!) { 
+			account(accountNumber: $accountNumber) { 
+				status 
+				balance 
+				ledgers { balance ledgerType } 
+				properties { id }
+			} 
+		}',
+		'variables' => ['accountNumber' => $accountNumber]
+	]);
+
+	$data = $this->callGraphQL($query, $token);
+	if (!isset($data['data']['account'])) {
+		throw new Exception('Impossible de lire les données du compte ' . $accountNumber);
+	}
+	$account = $data['data']['account'];
+
+	// 3. Synchronisation Solde, Cagnotte & Propriétés (en passant directement $account si possible pour éviter un appel)
+	$propertyId = $this->syncFranceAccountAndFinance($accountNumber, $token, $account);
+	$this->syncFranceCurrentTariff($accountNumber, $token);
+
+	// 4. Synchronisation Dernière Facture (isolée pour ne pas bloquer le solde)
+	$this->syncFranceLastBill($accountNumber, $token);
+
+	// 5. Synchronisation Consommations
+	if (!empty($propertyId)) {
+		$this->syncFranceConsumption($accountNumber, $propertyId, $token);
+	}
+
+	// 6. Synchronisation Intelligent Octopus (créneaux actifs)
+	$this->syncFranceIntelligentDispatch($accountNumber, $token);
+
+	// 7. Synchronisation Couleurs Tempo & Créneaux HC
+	$this->syncFranceTempoAndSchedule();
+}
 	private function syncFranceLastBill($accountNumber, $token) {
 		$query = json_encode([
 			'query' => 'query getLastBill($accountNumber: String!) {
 				account(accountNumber: $accountNumber) {
-					bills(first: 1) {
+					bills(first: 5) {
 						edges {
 							node {
 								__typename
+								id
 								issuedDate
 								... on FraBillingDocumentType {
-									totalGrossAmount
+									totalCharges {
+										grossTotal
+										netTotal
+									}
 								}
 								... on InvoiceType {
-									grossAmount
+									totalCharges {
+										grossTotal
+									}
+								}
+								... on PeriodBasedDocumentType {
+									totalCharges {
+										grossTotal
+									}
 								}
 								... on StatementType {
-									amount
+									totalCharges {
+										grossTotal
+									}
 								}
 							}
 						}
@@ -271,17 +290,36 @@ class octopusenergy extends eqLogic {
 		$res = $this->callGraphQL($query, $token);
 		log::add('octopusenergy', 'debug', 'Retour bills : ' . json_encode($res));
 
-		$lastBill = $res['data']['account']['bills']['edges'][0]['node'] ?? null;
+		// Si une erreur subsiste, on interroge automatiquement le schéma Kraken pour connaître les vrais champs
+		if (isset($res['errors'])) {
+			$schemaQuery = json_encode([
+				'query' => '{ __type(name: "FraBillingDocumentType") { fields { name type { name kind ofType { name } } } } }'
+			]);
+			$schemaRes = $this->callGraphQL($schemaQuery, $token);
+			log::add('octopusenergy', 'error', 'Champs réels FraBillingDocumentType : ' . json_encode($schemaRes));
+			return;
+		}
+
+		$edges = $res['data']['account']['bills']['edges'] ?? [];
+		if (empty($edges)) {
+			return;
+		}
+
+		// Tri par date d'émission décroissante pour garantir d'avoir la DERNIÈRE facture
+		usort($edges, function($a, $b) {
+			$dateA = strtotime($a['node']['issuedDate'] ?? '1970-01-01');
+			$dateB = strtotime($b['node']['issuedDate'] ?? '1970-01-01');
+			return $dateB <=> $dateA;
+		});
+
+		$lastBill = $edges[0]['node'] ?? null;
 
 		if ($lastBill) {
-			// Récupération du montant selon le type de document retourné
-			$rawAmount = $lastBill['totalGrossAmount'] 
-				?? $lastBill['grossAmount'] 
-				?? $lastBill['amount'] 
-				?? null;
+			$rawAmount = $lastBill['totalCharges']['grossTotal'] ?? null;
 
 			if ($rawAmount !== null) {
-				$this->checkAndUpdateCmd('last_bill_amount', round((float)$rawAmount / 100, 2));
+				$amountEuros = is_int($rawAmount) ? round($rawAmount / 100, 2) : round((float)$rawAmount, 2);
+				$this->checkAndUpdateCmd('last_bill_amount', $amountEuros);
 			}
 
 			if (!empty($lastBill['issuedDate'])) {
@@ -289,93 +327,330 @@ class octopusenergy extends eqLogic {
 			}
 		}
 	}
-  	private function syncFranceAccountAndFinance($accountNumber, $token) {
-		$query = json_encode([
-			'query' => 'query getAccountDetails($accountNumber: String!) {
-				account(accountNumber: $accountNumber) {
+	private function syncFranceAccountAndFinance($accountNumber, $token) {
+	// Fenêtre des 7 derniers jours au format ISO 8601 pour garantir de capter le dernier index Enedis
+	$startAt = gmdate('Y-m-d\T00:00:00\Z', strtotime('-7 days'));
+	$endAt = gmdate('Y-m-d\T23:59:59\Z');
+
+	$query = json_encode([
+		'query' => 'query getAccountDetails($accountNumber: String!, $startAt: DateTime!, $endAt: DateTime!) {
+			account(accountNumber: $accountNumber) {
+				balanceDetails {
+					amount
+				}
+				ledgers {
 					balance
-					ledgers { balance ledgerType }
-					bills(first: 1) {
-						edges {
-							node {
-								totalCharges { grossAmount }
-								issuedDate
+					ledgerType
+				}
+				bills(first: 5) {
+					edges {
+						node {
+							__typename
+							issuedDate
+							... on FraBillingDocumentType {
+								totalCharges { grossTotal }
+							}
+							... on InvoiceType {
+								totalCharges { grossTotal }
+							}
+							... on PeriodBasedDocumentType {
+								totalCharges { grossTotal }
+							}
+							... on StatementType {
+								totalCharges { grossTotal }
 							}
 						}
 					}
-					properties { id }
 				}
-			}',
-			'variables' => ['accountNumber' => $accountNumber]
-		]);
-
-		$res = $this->callGraphQL($query, $token);
-		$account = $res['data']['account'] ?? null;
-
-		if (!$account) {
-			log::add('octopusenergy', 'error', 'Erreur récupération compte : ' . json_encode($res));
-			return '';
-		}
-
-		// Solde compte
-		if (isset($account['balance'])) {
-			$this->checkAndUpdateCmd('balance', round($account['balance'] / 100, 2));
-		}
-
-		// Cagnotte (kitty_balance)
-		if (isset($account['ledgers']) && is_array($account['ledgers'])) {
-			foreach ($account['ledgers'] as $ledger) {
-				if (strpos($ledger['ledgerType'], 'POT') !== false) {
-					$this->checkAndUpdateCmd('kitty_balance', round($ledger['balance'] / 100, 2));
+				agreements(first: 5) {
+					edges {
+						node {
+							isActive
+							validFrom
+							validTo
+							product {
+								code
+								displayName
+							}
+							supplyPoint {
+								readings(startAt: $startAt, endAt: $endAt, readingType: ACCUMULATION) {
+									importReadings(last: 1) {
+										edges {
+											node {
+												value
+												units
+												intervalEnd
+											}
+										}
+									}
+								}
+							}
+							energySupplyRate {
+								standingRate {
+									pricePerUnit
+									pricePerUnitWithTaxes
+									unitType
+								}
+								consumptionRates(first: 10) {
+									edges {
+										node {
+											pricePerUnit
+											pricePerUnitWithTaxes
+											unitType
+											validFrom
+											validTo
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				properties {
+					id
 				}
 			}
-		}
+		}',
+		'variables' => [
+			'accountNumber' => $accountNumber,
+			'startAt' => $startAt,
+			'endAt' => $endAt
+		]
+	]);
 
-		// Dernière facture
-		$lastBill = $account['bills']['edges'][0]['node'] ?? null;
+	$res = $this->callGraphQL($query, $token);
+	$account = $res['data']['account'] ?? null;
+
+	if (!$account) {
+		log::add('octopusenergy', 'error', 'Erreur récupération compte : ' . json_encode($res));
+		return '';
+	}
+
+	// 1. Solde du compte & Cagnotte (ledgers)
+	$electricityBalance = null;
+	if (isset($account['ledgers']) && is_array($account['ledgers'])) {
+		foreach ($account['ledgers'] as $ledger) {
+			if (strpos($ledger['ledgerType'], 'POT') !== false) {
+				$this->checkAndUpdateCmd('kitty_balance', round($ledger['balance'] / 100, 2));
+			} elseif ($ledger['ledgerType'] === 'FRA_ELECTRICITY_LEDGER' && $ledger['balance'] != 0) {
+				$electricityBalance = round($ledger['balance'] / 100, 2);
+			}
+		}
+	}
+
+	if ($electricityBalance !== null) {
+		$this->checkAndUpdateCmd('balance', $electricityBalance);
+	} elseif (isset($account['balanceDetails']['amount'])) {
+		$rawBalance = $account['balanceDetails']['amount'];
+		$balanceEuros = is_numeric($rawBalance) ? round((float)$rawBalance / 100, 2) : 0;
+		$this->checkAndUpdateCmd('balance', $balanceEuros);
+	}
+
+	// 2. Dernière facture (triée par date décroissante)
+	$edges = $account['bills']['edges'] ?? [];
+	if (!empty($edges)) {
+		usort($edges, function($a, $b) {
+			$dateA = strtotime($a['node']['issuedDate'] ?? '1970-01-01');
+			$dateB = strtotime($b['node']['issuedDate'] ?? '1970-01-01');
+			return $dateB <=> $dateA;
+		});
+
+		$lastBill = $edges[0]['node'] ?? null;
 		if ($lastBill) {
-			if (isset($lastBill['totalCharges']['grossAmount'])) {
-				$this->checkAndUpdateCmd('last_bill_amount', round($lastBill['totalCharges']['grossAmount'] / 100, 2));
+			if (isset($lastBill['totalCharges']['grossTotal'])) {
+				$rawAmount = $lastBill['totalCharges']['grossTotal'];
+				$amountEuros = is_int($rawAmount) ? round($rawAmount / 100, 2) : round((float)$rawAmount, 2);
+				$this->checkAndUpdateCmd('last_bill_amount', $amountEuros);
 			}
 			if (!empty($lastBill['issuedDate'])) {
 				$this->checkAndUpdateCmd('last_bill_date', date('d/m/Y', strtotime($lastBill['issuedDate'])));
 			}
 		}
+	}
 
-		// Tarif configuré manuellement par défaut (si l'API ne renvoie pas la grille tarifaire)
+	// 3. Contrat actif, Code tarifaire, Abonnement journalier, Tarif kWh et Index total
+	$agreementEdges = $account['agreements']['edges'] ?? [];
+	$activeAgreement = null;
+
+	foreach ($agreementEdges as $edge) {
+		$agr = $edge['node'] ?? [];
+		if (!empty($agr['isActive'])) {
+			$activeAgreement = $agr;
+			break;
+		}
+	}
+	if (!$activeAgreement && !empty($agreementEdges)) {
+		$lastEdge = end($agreementEdges);
+		$activeAgreement = $lastEdge['node'] ?? null;
+	}
+
+	$apiRateFound = false;
+	if ($activeAgreement) {
+		// Code tarifaire (ex: INTELLIGENT_OCTOPUS)
+		$tariffCode = $activeAgreement['product']['code'] ?? ($activeAgreement['product']['displayName'] ?? '');
+		if ($tariffCode !== '') {
+			$this->checkAndUpdateCmd('tariff_code', $tariffCode);
+		}
+
+		// Index total du compteur via supplyPoint -> readings -> importReadings
+		$readingEdges = $activeAgreement['supplyPoint']['readings']['importReadings']['edges'] ?? [];
+		if (!empty($readingEdges)) {
+			$lastReading = end($readingEdges);
+			$indexNode = $lastReading['node'] ?? [];
+			$indexVal = (float)($indexNode['value'] ?? 0);
+			$units = strtoupper($indexNode['units'] ?? '');
+
+			// Si Enedis remonte en Wh au lieu de kWh (ex: 45210500 Wh -> 45210.5 kWh)
+			if ($units === 'WH' || $indexVal > 1000000) {
+				$indexVal = $indexVal / 1000;
+			}
+
+			if ($indexVal > 0) {
+				$this->checkAndUpdateCmd('total_index', round($indexVal, 2));
+			}
+		}
+
+		$supplyRate = $activeAgreement['energySupplyRate'] ?? null;
+		if ($supplyRate) {
+			// Abonnement journalier TTC (YEARS_ON_SUPPLY_PER_DIEM = centimes/an -> divisé par 100 puis par 365)
+			$standing = $supplyRate['standingRate']['pricePerUnitWithTaxes'] ?? ($supplyRate['standingRate']['pricePerUnit'] ?? null);
+			$standingUnit = $supplyRate['standingRate']['unitType'] ?? '';
+			if ($standing !== null) {
+				$standingVal = (float)$standing / 100;
+				if (strpos($standingUnit, 'YEAR') !== false || $standingVal > 10) {
+					$standingVal = $standingVal / 365;
+				}
+				$this->checkAndUpdateCmd('standing_charge', round($standingVal, 4));
+			}
+
+			// Tarif du kWh TTC (centimes/kWh -> divisé par 100)
+			$rateEdges = $supplyRate['consumptionRates']['edges'] ?? [];
+			if (!empty($rateEdges)) {
+				$selectedRate = $rateEdges[0]['node'] ?? null;
+				if ($selectedRate) {
+					$rawUnit = $selectedRate['pricePerUnitWithTaxes'] ?? ($selectedRate['pricePerUnit'] ?? 0);
+					$unitVal = round((float)$rawUnit / 100, 4);
+
+					if ($unitVal > 0) {
+						$this->checkAndUpdateCmd('current_rate', $unitVal);
+						$apiRateFound = true;
+					}
+				}
+			}
+		}
+	}
+
+	// Repli sur le tarif manuel si l'API ne renvoie pas de tarif
+	if (!$apiRateFound) {
 		$kwhPrice = (float)str_replace(',', '.', config::byKey('kwhPrice', 'octopusenergy', 0));
 		if ($kwhPrice > 0) {
 			$this->checkAndUpdateCmd('current_rate', $kwhPrice);
 		}
-
-		return $account['properties'][0]['id'] ?? '';
 	}
-	private function syncFranceIntelligentDispatch($accountNumber, $token) {
+
+	return $account['properties'][0]['id'] ?? '';
+}
+
+	private function syncFranceCurrentTariff($accountNumber, $token) {
+		// 1. Introspection de SupplyPointInterface pour voir les types de compteurs France et leurs champs
+		$introspectQuery = json_encode([
+			'query' => '{
+				__type(name: "SupplyPointInterface") {
+					possibleTypes {
+						name
+						fields {
+							name
+							type {
+								name
+								kind
+								ofType { name kind ofType { name } }
+							}
+						}
+					}
+				}
+			}'
+		]);
+
+		$schemaRes = $this->callGraphQL($introspectQuery, $token);
+		$possibleTypes = $schemaRes['data']['__type']['possibleTypes'] ?? [];
+		foreach ($possibleTypes as $pt) {
+			$fNames = array_column($pt['fields'] ?? [], 'name');
+			log::add('octopusenergy', 'debug', 'Type SupplyPoint [' . $pt['name'] . '] => champs : ' . implode(', ', $fNames));
+		}
+
+		// 2. Récupération des points de livraison avec pagination (first: 10)
 		$query = json_encode([
-			'query' => 'query getDispatches($accountNumber: String!) {
-				plannedDispatches(accountNumber: $accountNumber) {
-					startDt
-				endDt
+			'query' => 'query getSupplyPoints($accountNumber: String!) {
+				account(accountNumber: $accountNumber) {
+					properties {
+						supplyPointsInterface(first: 10) {
+							edges {
+								node {
+									__typename
+									id
+								}
+							}
+						}
+					}
 				}
 			}',
 			'variables' => ['accountNumber' => $accountNumber]
 		]);
+
 		$res = $this->callGraphQL($query, $token);
-		$dispatches = $res['data']['plannedDispatches'] ?? [];
-		$now = time();
-		$isActive = 0;
-		foreach ($dispatches as $slot) {
-			$start = strtotime($slot['startDt']);
-			$end = strtotime($slot['endDt']);
-			if ($now >= $start && $now <= $end) {
-				$isActive = 1;
-				break;
-			}
-		}
-		$this->checkAndUpdateCmd('is_intelligent_dispatch', $isActive);
+		log::add('octopusenergy', 'debug', 'Retour supplyPointsInterface : ' . json_encode($res));
 	}
-	private function syncFranceConsumption($accountNumber, $propertyId, $token) {
-		log::add('octopusenergy', 'debug', 'syncFranceConsumption');
+	/* Utilitaire de conversion (Kraken renvoie parfois en centimes TTC, parfois en euros décimaux) */
+	private function formatKrakenPrice($rawPrice) {
+		$val = (float)$rawPrice;
+		// Si la valeur est > 1 (ex: 20.65 centimes), on divise par 100 pour avoir 0.2065 €/kWh
+		return ($val > 1) ? round($val / 100, 4) : round($val, 4);
+	}
+	private function syncFranceIntelligentDispatch($accountNumber, $token) {
+	// 1. On vérifie d'abord si un appareil (borne/véhicule) est rattaché au compte
+	$checkQuery = json_encode([
+		'query' => 'query checkDevices($accountNumber: String!) {
+			devices(accountNumber: $accountNumber) {
+				id
+			}
+		}',
+		'variables' => ['accountNumber' => $accountNumber]
+	]);
+	
+	$checkRes = $this->callGraphQL($checkQuery, $token);
+	$devices = $checkRes['data']['devices'] ?? [];
+
+	// Si aucun appareil n'est trouvé, on arrête proprement sans appeler plannedDispatches
+	if (empty($devices)) {
+		$this->checkAndUpdateCmd('is_intelligent_dispatch', 0);
+		return;
+	}
+
+	// 2. Un appareil existe : on peut interroger plannedDispatches sans risque d'erreur
+	$query = json_encode([
+		'query' => 'query getDispatches($accountNumber: String!) {
+			plannedDispatches(accountNumber: $accountNumber) {
+				startDt
+				endDt
+			}
+		}',
+		'variables' => ['accountNumber' => $accountNumber]
+	]);
+	$res = $this->callGraphQL($query, $token);
+	$dispatches = $res['data']['plannedDispatches'] ?? [];
+	$now = time();
+	$isActive = 0;
+	foreach ($dispatches as $slot) {
+		$start = strtotime($slot['startDt']);
+		$end = strtotime($slot['endDt']);
+		if ($now >= $start && $now <= $end) {
+			$isActive = 1;
+			break;
+		}
+	}
+	$this->checkAndUpdateCmd('is_intelligent_dispatch', $isActive);
+}
+private function syncFranceConsumption($accountNumber, $propertyId, $token) {
 		if (empty($propertyId)) {
 			log::add('octopusenergy', 'warning', 'Aucun propertyId trouvé pour la consommation.');
 			return;
