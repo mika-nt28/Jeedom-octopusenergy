@@ -12,9 +12,9 @@
 
     <!-- 1. Bandeau Éco-Session -->
     <div id="eco_banner_#uid#" style="padding: 7px 10px; border-radius: 8px; text-align: center; font-weight: bold;">
-      <div id="eco_status_text_#uid#">🌿 Aucune session en cours</div>
-      <div style="font-size: 0.8em; font-weight: normal; margin-top: 2px; opacity: 0.9;">
-        Prochaine : <strong>#eco_session_start#</strong> → <strong>#eco_session_end#</strong> (Éco : <span style="color:#60f0c8;">#eco_session_saved# #eco_session_saved_unite#</span>)
+      <div id="eco_status_text_#uid#">🌿 Éco-sessions non actives</div>
+      <div id="eco_subtext_#uid#" style="font-size: 0.8em; font-weight: normal; margin-top: 2px; opacity: 0.9;">
+        Campagne : <strong>#eco_session_name#</strong> • Fin : <strong>#eco_session_end#</strong>
       </div>
     </div>
 
@@ -74,16 +74,19 @@
       jeedom.cmd.execute({ id: '#refresh_id#' });
     });
 
-    // Mise à jour Éco-Session
+    // Mise à jour Éco-Session (Inscription campagne FR)
     jeedom.cmd.addUpdateFunction('#eco_session_active_id#', function(_options) {
       var banner = $('#eco_banner_#uid#');
       var text = $('#eco_status_text_#uid#');
+      var subtext = $('#eco_subtext_#uid#');
       if (_options.display_value == 1) {
-        banner.css({'background': 'rgba(240, 80, 248, 0.28)', 'border': '1px solid #f050f8', 'color': '#ff99ff'});
-        text.html('⚡ ÉCO-SESSION EN COURS !');
+        banner.css({'background': 'rgba(96, 240, 200, 0.16)', 'border': '1px solid #60f0c8', 'color': '#60f0c8'});
+        text.html('🌿 Inscrit aux Éco-sessions');
+        subtext.show();
       } else {
-        banner.css({'background': 'rgba(96, 240, 200, 0.14)', 'border': '1px solid #60f0c8', 'color': '#60f0c8'});
-        text.html('🌿 Aucune Éco-session en cours');
+        banner.css({'background': 'rgba(255, 255, 255, 0.08)', 'border': '1px solid rgba(255,255,255,0.2)', 'color': '#b8a8d8'});
+        text.html('🌿 Aucune campagne Éco-session active');
+        subtext.hide();
       }
     });
 
