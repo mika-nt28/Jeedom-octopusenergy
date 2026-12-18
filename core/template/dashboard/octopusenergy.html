@@ -1,0 +1,134 @@
+<div class="eqLogic eqLogic-widget allowResize allowReorderCmd #custom_layout# #eqLogic_class# #class#" data-eqType="#eqType#" data-eqLogic_id="#id#" data-eqLogic_uid="#uid#" data-version="#version#" data-translate-category="#translate_category#" data-category="#category#" data-tags="#tags#" style="width: #width#;height: #height#;#style#; background: linear-gradient(135deg, #180048 0%, #2b0669 100%) !important; border-radius: 14px !important; border: 1px solid #f050f8 !important; color: #ffffff !important; box-shadow: 0 4px 15px rgba(24,0,72,0.45); min-width: 340px;">
+
+  <!-- En-tête -->
+  <div class="widget-name" style="padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.12); display: flex; justify-content: space-between; align-items: center;">
+    <span style="font-weight: 700; font-size: 1.05em;">🐙 #name_display# <small style="color: #b8a8d8; font-weight: 400; font-size: 0.75em;">(#tariff_code#)</small></span>
+    <span class="cmd refresh pull-right cursor" data-cmd_id="#refresh_id#" title="Rafraîchir" style="color: #60f0c8; font-size: 1.1em;">
+      <i class="fas fa-sync"></i>
+    </span>
+  </div>
+
+  <div style="padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; font-size: 0.9em;">
+
+    <!-- 1. Bandeau Éco-Session -->
+    <div id="eco_banner_#uid#" style="padding: 7px 10px; border-radius: 8px; text-align: center; font-weight: bold;">
+      <div id="eco_status_text_#uid#">🌿 Éco-sessions non actives</div>
+      <div id="eco_subtext_#uid#" style="font-size: 0.8em; font-weight: normal; margin-top: 2px; opacity: 0.9;">
+        Campagne : <strong>#eco_session_name#</strong> • Fin : <strong>#eco_session_end#</strong>
+      </div>
+    </div>
+
+    <!-- 2. Badges d'état temps réel (HC, Intelligent, Tempo) -->
+    <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;">
+      <span id="badge_hc_#uid#" style="padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 600; background: rgba(255,255,255,0.1);">
+        <i class="fas fa-clock"></i> <span id="text_hc_#uid#">Heures Pleines</span>
+      </span>
+      <span id="badge_intel_#uid#" style="padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 600; background: rgba(255,255,255,0.1); #is_intelligent_dispatch_visible#">
+        <i class="fas fa-bolt"></i> Intelligent
+      </span>
+      <span id="badge_tempo_today_#uid#" style="padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 600; background: rgba(255,255,255,0.1); #tempo_color_today_visible#">
+        Auj: <strong>#tempo_color_today#</strong>
+      </span>
+      <span id="badge_tempo_tom_#uid#" style="padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 600; background: rgba(255,255,255,0.1); #tempo_color_tomorrow_visible#">
+        Dem: <strong>#tempo_color_tomorrow#</strong>
+      </span>
+    </div>
+
+    <!-- 3. Tarifs & Financier (Grille 2x2) -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+      <div style="background: rgba(255,255,255,0.06); padding: 7px 9px; border-radius: 8px;">
+        <div style="font-size: 0.72em; color: #b8a8d8; text-transform: uppercase;">Tarif kWh / Abo</div>
+        <div style="font-weight: 700; color: #60f0c8; font-size: 1.05em;">#current_rate# <small>#current_rate_unite#</small></div>
+        <div style="font-size: 0.75em; color: #d8cce8;">Abo : #standing_charge# #standing_charge_unite#/j</div>
+      </div>
+      <div style="background: rgba(255,255,255,0.06); padding: 7px 9px; border-radius: 8px;">
+        <div style="font-size: 0.72em; color: #b8a8d8; text-transform: uppercase;">Solde / Cagnotte</div>
+        <div style="font-weight: 700; color: #ffffff; font-size: 1.05em;">#balance# #balance_unite#</div>
+        <div style="font-size: 0.75em; color: #60f0c8;">Cagnotte : #kitty_balance# #kitty_balance_unite#</div>
+      </div>
+    </div>
+
+    <!-- 4. Consommation & Index -->
+    <div style="background: rgba(255,255,255,0.06); padding: 8px 10px; border-radius: 8px;">
+      <div style="display: flex; justify-content: space-between; margin-bottom: 5px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 4px;">
+        <span>Veille : <strong style="color: #60f0c8;">#conso_yesterday# #conso_yesterday_unite#</strong></span>
+        <span>Mois : <strong style="color: #f050f8;">#conso_month# #conso_month_unite#</strong></span>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 0.8em; color: #d8cce8;">
+        <span>Total : <strong>#index_total#</strong></span>
+        <span>HP : <strong>#index_hp#</strong></span>
+        <span>HC : <strong>#index_hc#</strong></span>
+      </div>
+    </div>
+
+    <!-- 5. Dernière facture -->
+    <div style="display: flex; justify-content: space-between; font-size: 0.78em; color: #b8a8d8; padding: 0 2px;">
+      <span>Dernière facture (#last_bill_date#) :</span>
+      <strong style="color: #ffffff;">#last_bill_amount# #last_bill_amount_unite#</strong>
+    </div>
+
+  </div>
+
+  <script>
+    $('.eqLogic[data-eqLogic_uid=#uid#] .refresh').off('click').on('click', function () {
+      jeedom.cmd.execute({ id: '#refresh_id#' });
+    });
+
+    // Mise à jour Éco-Session (Inscription campagne FR)
+    jeedom.cmd.addUpdateFunction('#eco_session_active_id#', function(_options) {
+      var banner = $('#eco_banner_#uid#');
+      var text = $('#eco_status_text_#uid#');
+      var subtext = $('#eco_subtext_#uid#');
+      if (_options.display_value == 1) {
+        banner.css({'background': 'rgba(96, 240, 200, 0.16)', 'border': '1px solid #60f0c8', 'color': '#60f0c8'});
+        text.html('🌿 Inscrit aux Éco-sessions');
+        subtext.show();
+      } else {
+        banner.css({'background': 'rgba(255, 255, 255, 0.08)', 'border': '1px solid rgba(255,255,255,0.2)', 'color': '#b8a8d8'});
+        text.html('🌿 Aucune campagne Éco-session active');
+        subtext.hide();
+      }
+    });
+
+    // Mise à jour Heures Creuses (is_offpeak)
+    jeedom.cmd.addUpdateFunction('#is_offpeak_id#', function(_options) {
+      var badge = $('#badge_hc_#uid#');
+      var txt = $('#text_hc_#uid#');
+      if (_options.display_value == 1) {
+        badge.css({'background': 'rgba(96, 240, 200, 0.25)', 'color': '#60f0c8', 'border': '1px solid #60f0c8'});
+        txt.html('Heures Creuses');
+      } else {
+        badge.css({'background': 'rgba(255, 255, 255, 0.1)', 'color': '#d8cce8', 'border': 'none'});
+        txt.html('Heures Pleines');
+      }
+    });
+
+    // Mise à jour Intelligent Dispatch
+    jeedom.cmd.addUpdateFunction('#is_intelligent_dispatch_id#', function(_options) {
+      var badge = $('#badge_intel_#uid#');
+      if (_options.display_value == 1) {
+        badge.css({'background': 'rgba(240, 80, 248, 0.3)', 'color': '#ff99ff', 'border': '1px solid #f050f8'});
+      } else {
+        badge.css({'background': 'rgba(255, 255, 255, 0.08)', 'color': '#8e7ba8', 'border': 'none'});
+      }
+    });
+
+    // Coloration automatique Tempo
+    function styleTempoBadge(el, colorVal) {
+      if (!colorVal) return;
+      var val = colorVal.toString().toUpperCase();
+      if (val.includes('BLEU') || val.includes('BLUE')) el.css({'background': '#1e88e5', 'color': '#fff'});
+      else if (val.includes('BLANC') || val.includes('WHITE')) el.css({'background': '#eceff1', 'color': '#180048'});
+      else if (val.includes('ROUGE') || val.includes('RED')) el.css({'background': '#e53935', 'color': '#fff'});
+    }
+    styleTempoBadge($('#badge_tempo_today_#uid#'), '#tempo_color_today#');
+    styleTempoBadge($('#badge_tempo_tom_#uid#'), '#tempo_color_tomorrow#');
+
+    // Initialisation au chargement
+    jeedom.cmd.refreshValue([
+      { cmd_id: '#eco_session_active_id#', display_value: '#eco_session_active#' },
+      { cmd_id: '#is_offpeak_id#', display_value: '#is_offpeak#' },
+      { cmd_id: '#is_intelligent_dispatch_id#', display_value: '#is_intelligent_dispatch#' }
+    ]);
+  </script>
+</div>
