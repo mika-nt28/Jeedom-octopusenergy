@@ -523,23 +523,49 @@ class octopusenergy extends eqLogic {
 				$this->checkAndUpdateCmd('tariff_code', $tariffCode);
 			}
 
-			// Index total du compteur via supplyPoint -> readings -> importReadings
-			$readingEdges = $activeAgreement['supplyPoint']['readings']['importReadings']['edges'] ?? [];
-			if (!empty($readingEdges)) {
-				$lastReading = end($readingEdges);
-				$indexNode = $lastReading['node'] ?? [];
-				$indexVal = (float)($indexNode['value'] ?? 0);
-				$units = strtoupper($indexNode['units'] ?? '');
+// Index du compteur via supplyPoint -> readings -> importReadings
+$readingEdges = $activeAgreement['supplyPoint']['readings']['importReadings']['edges'] ?? [];
+log::add('octopusenergy', 'debug', 'Relevés bruts Enedis : ' . json_encode($readingEdges));
 
-				// Si Enedis remonte en Wh au lieu de kWh (ex: 45210500 Wh -> 45210.5 kWh)
-				if ($units === 'WH' || $indexVal > 1000000) {
-					$indexVal = $indexVal / 1000;
-				}
+if (!empty($readingEdges)) {
+	// On cherche la date (intervalEnd) la plus récente
+	$latestDate = '';
+	foreach ($readingEdges as $edge) {
+		$d = $edge['node']['intervalEnd'] ?? '';
+		if ($d > $latestDate) {
+			$latestDate = $d;
+		}
+	}
 
-				if ($indexVal > 0) {
-					$this->checkAndUpdateCmd('total_index', round($indexVal, 2));
-				}
-			}
+	$indexTotal = 0;
+	foreach ($readingEdges as $edge) {
+		$node = $edge['node'] ?? [];
+		if (($node['intervalEnd'] ?? '') !== $latestDate) {
+			continue; // On ne garde que les relevés du dernier jour connu
+		}
+
+		$val = (float)($node['value'] ?? 0);
+		$units = strtoupper($node['units'] ?? '');
+		if ($units === 'WH' || $val > 1000000) {
+			$val = $val / 1000;
+		}
+
+		$register = strtoupper($node['register'] ?? '');
+		if (strpos($register, 'HP') !== false || strpos($register, 'PEAK') !== false) {
+			$this->checkAndUpdateCmd('index_hp', round($val, 2));
+		} elseif (strpos($register, 'HC') !== false || strpos($register, 'OFF_PEAK') !== false) {
+			$this->checkAndUpdateCmd('index_hc', round($val, 2));
+		}
+
+		$indexTotal += $val;
+	}
+
+	if ($indexTotal > 0) {
+		// Correction du logicalId : 'index_total' au lieu de 'total_index'
+		$this->checkAndUpdateCmd('index_total', round($indexTotal, 2));
+	}
+}
+
 
 			$supplyRate = $activeAgreement['energySupplyRate'] ?? null;
 			if ($supplyRate) {
