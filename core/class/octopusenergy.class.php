@@ -405,7 +405,7 @@ class octopusenergy extends eqLogic {
 								}
 								supplyPoint {
 									readings(startAt: $startAt, endAt: $endAt, readingType: ACCUMULATION) {
-										importReadings(last: 1) {
+										importReadings(last: 15) {
 											edges {
 												node {
 													value
@@ -523,23 +523,52 @@ class octopusenergy extends eqLogic {
 				$this->checkAndUpdateCmd('tariff_code', $tariffCode);
 			}
 
-			// Index total du compteur via supplyPoint -> readings -> importReadings
-			$readingEdges = $activeAgreement['supplyPoint']['readings']['importReadings']['edges'] ?? [];
-			if (!empty($readingEdges)) {
-				$lastReading = end($readingEdges);
-				$indexNode = $lastReading['node'] ?? [];
-				$indexVal = (float)($indexNode['value'] ?? 0);
-				$units = strtoupper($indexNode['units'] ?? '');
+// Index du compteur via supplyPoint -> readings -> importReadings
+$readingEdges = $activeAgreement['supplyPoint']['readings']['importReadings']['edges'] ?? [];
+if (!empty($readingEdges)) {
+	// 1. Trouver la date la plus récente parmi les relevés
+	$latestDate = '';
+	foreach ($readingEdges as $edge) {
+		$d = $edge['node']['intervalEnd'] ?? '';
+		if ($d > $latestDate) {
+			$latestDate = $d;
+		}
+	}
 
-				// Si Enedis remonte en Wh au lieu de kWh (ex: 45210500 Wh -> 45210.5 kWh)
-				if ($units === 'WH' || $indexVal > 1000000) {
-					$indexVal = $indexVal / 1000;
-				}
+	// 2. Récupérer tous les relevés de cette date (un ou plusieurs cadrans Linky)
+	$dailyValues = [];
+	foreach ($readingEdges as $edge) {
+		$node = $edge['node'] ?? [];
+		if (($node['intervalEnd'] ?? '') !== $latestDate) {
+			continue;
+		}
 
-				if ($indexVal > 0) {
-					$this->checkAndUpdateCmd('total_index', round($indexVal, 2));
-				}
-			}
+		$val = (float)($node['value'] ?? 0);
+		$units = strtoupper($node['units'] ?? '');
+
+		if ($units === 'WATT_HOURS' || $units === 'WH' || $val > 1000000) {
+			$val = $val / 1000;
+		}
+
+		if ($val > 0) {
+			$dailyValues[] = round($val, 2);
+		}
+	}
+
+	if (!empty($dailyValues)) {
+		// Si un seul index est remonté par Enedis (cas actuel : 61516.3 kWh)
+		$totalIndex = array_sum($dailyValues);
+		$this->checkAndUpdateCmd('index_total', round($totalIndex, 2));
+
+		// Si Enedis remonte 2 cadrans (ex: HP et HC), on les affecte
+		if (count($dailyValues) === 2) {
+			$this->checkAndUpdateCmd('index_hp', $dailyValues[0]);
+			$this->checkAndUpdateCmd('index_hc', $dailyValues[1]);
+		}
+	}
+}
+
+
 
 			$supplyRate = $activeAgreement['energySupplyRate'] ?? null;
 			if ($supplyRate) {
